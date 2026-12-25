@@ -22,6 +22,7 @@ from urllib.request import Request, urlopen
 import numpy as np
 import pandas as pd
 
+from .backtest_cache import BacktestCache
 from .metrics import EMISSION_FACTOR_KG_PER_KWH, mae, rmse, units_grams
 from .models import HORIZON, MODELS
 
@@ -39,7 +40,7 @@ def hourly_from_readings(rows: list[tuple[int, float]]) -> pd.Series:
     return hourly.iloc[:-1]
 
 
-def select_and_forecast(series: pd.Series) -> dict:
+def select_and_forecast(series: pd.Series, *, cache: BacktestCache | None = None) -> dict:
     days = pd.DatetimeIndex(series.index).normalize().unique()
     # The gradient booster needs a training row with both 24 h and 48 h lags.
     earliest = series.index[0] + pd.Timedelta(hours=49)
@@ -49,8 +50,13 @@ def select_and_forecast(series: pd.Series) -> dict:
         history = series[series.index < day]
         target = series.reindex(pd.date_range(day, periods=HORIZON, freq="h"))
         actual.append(target.to_numpy())
-        for name, fn in MODELS.items():
-            preds[name].append(fn(history))
+        predictions = (
+            cache.predict(history, target)
+            if cache is not None
+            else {name: fn(history) for name, fn in MODELS.items()}
+        )
+        for name, prediction in predictions.items():
+            preds[name].append(prediction)
     actual_arr = np.concatenate(actual)
     errors = {
         name: (mae(actual_arr, np.concatenate(p)), rmse(actual_arr, np.concatenate(p)))
@@ -93,7 +99,10 @@ def build_forecast(device_id: str, rows: list[tuple[int, float]]) -> dict | None
     if len(hourly) < 24 * 4:
         print(f"{device_id}: not enough hourly history ({len(hourly)} hours), skipped")
         return None
-    result = select_and_forecast(hourly)
+    cache = BacktestCache.open(device_id, rows, MODEL_VERSION)
+    result = select_and_forecast(hourly, cache=cache)
+    if cache is not None:
+        cache.save()
     return {
         "id": f"fc_{uuid.uuid4().hex[:20]}",
         "deviceId": device_id,

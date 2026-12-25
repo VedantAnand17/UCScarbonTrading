@@ -61,7 +61,7 @@ def test_publish_selects_a_model_that_beats_the_baseline_on_noisy_solar_days():
     from ucs_forecast.publish import hourly_from_readings, select_and_forecast
 
     rng = np.random.default_rng(1)
-    start = int(pd.Timestamp("2026-11-01").timestamp())
+    start = pd.Timestamp("2026-11-01").value // 1_000_000_000
     rows = []
     for minute in range(0, 60 * 24 * 14, 15):
         hour = (minute // 60) % 24

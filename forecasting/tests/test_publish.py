@@ -6,7 +6,9 @@ from threading import Thread
 from ucs_forecast import publish
 
 
-def test_publish_through_worker_api(monkeypatch):
+def test_publish_through_worker_api(monkeypatch, tmp_path):
+    monkeypatch.setenv("FORECAST_CACHE_DIR", str(tmp_path))
+    monkeypatch.delenv("FORECAST_CACHE_URL", raising=False)
     start = int(datetime(2026, 11, 1, tzinfo=UTC).timestamp())
     generated = []
 
@@ -65,6 +67,7 @@ def test_publish_through_worker_api(monkeypatch):
             server.shutdown()
             thread.join()
     (forecast,) = generated
+    assert list(tmp_path.iterdir())
     assert forecast["deviceId"] == "active"
     assert forecast["horizonHours"] == len(forecast["energyKwh"]) == 24
     assert forecast["unitsExpectedG"] == "8520"
