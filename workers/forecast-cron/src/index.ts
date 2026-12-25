@@ -1,6 +1,8 @@
 import { Container, getContainer } from "@cloudflare/containers";
 import { createHash, timingSafeEqual } from "node:crypto";
 
+export { ContainerProxy } from "@cloudflare/containers";
+
 interface Env {
   FORECAST_CONTAINER: DurableObjectNamespace<ForecastContainer>;
   FORECAST_API_URL: string;
@@ -14,11 +16,38 @@ export class ForecastContainer extends Container<Env> {
   pingEndpoint = "container/health";
   sleepAfter = "5m";
   envVars = {
+    FORECAST_CACHE_URL: "http://backtest-cache.internal",
     FORECAST_API_URL: this.env.FORECAST_API_URL,
     FORECAST_API_EMAIL: this.env.FORECAST_API_EMAIL,
     FORECAST_API_PASSWORD: this.env.FORECAST_API_PASSWORD,
   };
+
+  async readBacktests(device: string) {
+    return this.ctx.storage.get<string>(`backtests:${device}`);
+  }
+
+  async writeBacktests(device: string, snapshot: string) {
+    await this.ctx.storage.put(`backtests:${device}`, snapshot);
+  }
 }
+
+// Container disks are ephemeral. Only intercept the private cache hostname.
+ForecastContainer.outboundByHost = {
+  async "backtest-cache.internal"(request, env: Env) {
+    const device = new URL(request.url).pathname.slice(1);
+    if (!/^[a-f0-9]{64}$/.test(device)) return new Response(null, { status: 400 });
+    const container = env.FORECAST_CONTAINER.getByName("nightly");
+    if (request.method === "GET") {
+      const body = await container.readBacktests(device);
+      return new Response(body, { status: body === undefined ? 404 : 200 });
+    }
+    if (request.method === "PUT") {
+      await container.writeBacktests(device, await request.text());
+      return new Response(null, { status: 204 });
+    }
+    return new Response(null, { status: 405 });
+  },
+};
 
 function authorized(header: string | null, secret: string | undefined): boolean {
   const token = header?.match(/^Bearer ([^\s]+)$/i)?.[1];

@@ -9,6 +9,9 @@ An overlapping run returns HTTP 409; a publisher failure returns HTTP 500 and in
 The `basic` instance type has 1 GiB RAM and 1/4 vCPU.
 A local run at those limits on two devices with 840 hourly readings each finished in about 71 seconds and peaked at about 404 MiB of container memory, above the `lite` limit of 256 MiB.
 The container sleeps after five idle minutes.
+Its Durable Object stores one rolling backtest snapshot per device across restarts.
+The container accesses these snapshots through the private `backtest-cache.internal` outbound handler.
+The snapshots contain predictions and hashes and can be rebuilt from validated readings.
 
 ## Deploy
 

@@ -22,3 +22,14 @@ Inverter AC power is summed per plant and converted to hourly energy in kWh.
 uv run pytest
 uv run python -m ucs_forecast.evaluate   # writes results/metrics.json, CSVs and plots
 ```
+
+## Daily publishing
+
+The publisher caches the three latest historical backtests per device in `~/.cache/ucs-forecast`.
+Set `FORECAST_CACHE_DIR` to a persistent directory or an empty string to disable the local cache.
+The nightly Worker supplies its own storage through `FORECAST_CACHE_URL`.
+
+Each origin covers every input interval through the end of its 24-hour evaluation window.
+Changed readings, model code, features, versions or settings invalidate the affected predictions.
+Missing or unreadable entries are recomputed.
+Each run scores the current window and refits the selected model on all available complete hours.

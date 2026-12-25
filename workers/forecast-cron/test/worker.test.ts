@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import worker from "../src/index";
+import worker, { ForecastContainer } from "../src/index";
 
 const { containerFetch, getContainer } = vi.hoisted(() => {
   const containerFetch = vi.fn();
   return { containerFetch, getContainer: vi.fn(() => ({ fetch: containerFetch })) };
 });
 
-vi.mock("@cloudflare/containers", () => ({ Container: class {}, getContainer }));
+vi.mock("@cloudflare/containers", () => ({ Container: class {}, ContainerProxy: class {}, getContainer }));
 
 const env = {
   FORECAST_CONTAINER: {} as Parameters<typeof worker.fetch>[1]["FORECAST_CONTAINER"],
@@ -99,5 +99,32 @@ describe("scheduled runs", () => {
     containerFetch.mockResolvedValueOnce(Response.json(failed, { status: 500 }));
     await expect(worker.scheduled(controller, env)).rejects.toThrow("HTTP 500");
     expect(log).toHaveBeenCalledWith("Scheduled forecast result", { status: 500, result: failed });
+  });
+});
+
+describe("container backtest storage", () => {
+  it("persists one snapshot per device without exposing a public cache route", async () => {
+    const storage = new Map<string, string>();
+    const container = Object.assign(Object.create(ForecastContainer.prototype), {
+      ctx: { storage: { get: storage.get.bind(storage), put: storage.set.bind(storage) } },
+    });
+    const binding = { getByName: vi.fn(() => container) };
+    const cache = ForecastContainer.outboundByHost!["backtest-cache.internal"];
+    const context = { className: "ForecastContainer", containerId: "nightly" };
+    const send = (path: string, body?: string) => cache(
+      new Request(`http://backtest-cache.internal/${path}`, body ? { method: "PUT", body } : {}),
+      { ...env, FORECAST_CONTAINER: binding } as unknown as Cloudflare.Env,
+      context,
+    );
+    const key = "a".repeat(64);
+    expect((await send(key)).status).toBe(404);
+    expect((await send(key, "first")).status).toBe(204);
+    expect((await send(key, "second")).status).toBe(204);
+    expect(await (await send(key)).text()).toBe("second");
+    expect((await send("b".repeat(64))).status).toBe(404);
+    expect((await send("invalid", "invalid")).status).toBe(400);
+    expect(storage.size).toBe(1);
+    expect(binding.getByName).toHaveBeenCalledWith("nightly");
+    expect((await worker.fetch(request("GET", `/${key}`, "Bearer test-token"), env)).status).toBe(404);
   });
 });

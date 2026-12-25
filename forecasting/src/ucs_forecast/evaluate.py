@@ -36,7 +36,7 @@ LABELS = {
 
 def backtest(series: pd.Series) -> tuple[pd.DataFrame, dict]:
     fit_seconds = {name: 0.0 for name in MODELS}
-    days = pd.Series(series.index.normalize().unique())
+    days = pd.Series(pd.DatetimeIndex(series.index).normalize().unique())
     test_days = days.iloc[-TEST_DAYS:]
     rows = []
     for day in test_days:
@@ -89,7 +89,7 @@ def score(frame: pd.DataFrame) -> dict:
 
 def plot(plant: str, series: pd.Series, frame: pd.DataFrame, path: Path) -> None:
     fig, ax = plt.subplots(figsize=(11, 4.2), dpi=160)
-    context = series[series.index >= frame.index.min() - pd.Timedelta(days=2)]
+    context = series[series.index >= min(pd.DatetimeIndex(frame.index)) - pd.Timedelta(days=2)]
     context = context[context.index < frame.index.min()]
     ax.plot(
         context.index, context / 1000, color="#9aa4b2", lw=1.2, label="Training data (last 2 days)"
@@ -154,7 +154,7 @@ def main() -> None:
             "metrics": score(frame),
             "fit_seconds": {k: round(v, 2) for k, v in fit_seconds.items()},
         }
-        last_day = frame[frame.index >= frame.index.max().normalize()]
+        last_day = frame[frame.index >= pd.DatetimeIndex(frame.index).normalize().max()]
         gb_kwh = float(last_day["gradient_boosting"].sum())
         results[plant]["example_last_day"] = {
             "date": str(last_day.index.min().date()),
